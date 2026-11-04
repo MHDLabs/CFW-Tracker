@@ -10,14 +10,8 @@
     {
       "binding": "DB",
       "database_name": "mhdlabs-gps-db",
-      "database_id": "mhdlabs-gps-db-id",
+      "database_id": "4a891d3d-f601-478b-8fa4-400582d49de3",
       "migrations_dir": "database/migrations"
-    }
-  ],
-  "kv_namespaces": [
-    {
-      "binding": "KV",
-      "id": "mhdlabs-gps-kv-id"
     }
   ],
   "durable_objects": {
@@ -31,7 +25,7 @@
   "migrations": [
     {
       "tag": "v1",
-      "new_classes": ["LiveHub"]
+      "new_sqlite_classes": ["LiveHub"]
     }
   ],
   "assets": {

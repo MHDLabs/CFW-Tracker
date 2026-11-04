@@ -1,13 +1,28 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { LayoutDashboard, Map, Smartphone, History, Settings, LogOut, Plus, RefreshCw, Trash2, CheckCircle, AlertTriangle, Battery, Navigation, Compass } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { LayoutDashboard, Map as MapIcon, Smartphone, History, Settings, LogOut, Plus, RefreshCw, Trash2, AlertTriangle } from 'lucide-react';
+import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from 'react-leaflet';
+import L from 'leaflet';
 import { dict } from './i18n';
 
-// Extend Google Maps types for window
-declare global {
-  interface Window {
-    google?: any;
-    initMap?: () => void;
-  }
+// Fix default Leaflet marker icons in React
+import icon from 'leaflet/dist/images/marker-icon.png';
+import iconShadow from 'leaflet/dist/images/marker-shadow.png';
+
+let DefaultIcon = L.icon({
+  iconUrl: icon,
+  shadowUrl: iconShadow,
+  iconAnchor: [12, 41]
+});
+L.Marker.prototype.options.icon = DefaultIcon;
+
+function MapController({ center }: { center: [number, number] }) {
+  const map = useMap();
+  useEffect(() => {
+    if (center) {
+      map.setView(center, map.getZoom(), { animate: true });
+    }
+  }, [center, map]);
+  return null;
 }
 
 export default function App() {
@@ -17,12 +32,10 @@ export default function App() {
 
   const [user, setUser] = useState<any>(null);
   const [loadingUser, setLoadingUser] = useState(true);
-  const [hasSetup, setHasSetup] = useState(true);
 
   const [activeTab, setActiveTab] = useState<'dashboard' | 'map' | 'devices' | 'history' | 'settings'>('map');
   const [devices, setDevices] = useState<any[]>([]);
   const [selectedDevice, setSelectedDevice] = useState<any>(null);
-  const [googleApiKey, setGoogleApiKey] = useState<string>('');
 
   // Auth form state
   const [email, setEmail] = useState('');
@@ -35,26 +48,13 @@ export default function App() {
   const [newDeviceName, setNewDeviceName] = useState('');
   const [createdDeviceToken, setCreatedDeviceToken] = useState<string | null>(null);
 
-  // Map state
-  const [mapStyle, setMapStyle] = useState<'HYBRID' | 'SATELLITE' | 'ROADMAP'>('HYBRID');
-  const mapRef = useRef<HTMLDivElement>(null);
-  const mapInstance = useRef<any>(null);
-  const markersRef = useRef<{ [key: string]: any }>({});
+  // Map style: OpenStreetMap (Standard) or OpenTopoMap (Roadmap/Topo)
+  const [mapStyle, setMapStyle] = useState<'osm' | 'topo'>('osm');
 
   // History state
   const [historyPositions, setHistoryPositions] = useState<any[]>([]);
-  const historyPolyline = useRef<any>(null);
 
   useEffect(() => {
-    fetch('/api/config')
-      .then(res => res.json())
-      .then((data: any) => {
-        if (data.googleMapsApiKey) {
-          setGoogleApiKey(data.googleMapsApiKey);
-        }
-      })
-      .catch(() => {});
-
     checkAuth();
   }, []);
 
@@ -128,98 +128,6 @@ export default function App() {
     };
   }, [user, selectedDevice]);
 
-  // Google Maps initialization
-  useEffect(() => {
-    if (activeTab !== 'map' || !googleApiKey) return;
-
-    if (!window.google) {
-      const script = document.createElement('script');
-      script.src = `https://maps.googleapis.com/maps/api/js?key=${googleApiKey}&libraries=geometry`;
-      script.async = true;
-      script.defer = true;
-      script.onload = initMap;
-      document.head.appendChild(script);
-    } else {
-      initMap();
-    }
-  }, [activeTab, googleApiKey]);
-
-  const initMap = () => {
-    if (!mapRef.current || !window.google) return;
-
-    let center = { lat: 35.6892, lng: 51.3890 }; // Default Tehran
-    if (selectedDevice && selectedDevice.last_latitude && selectedDevice.last_longitude) {
-      center = { lat: selectedDevice.last_latitude, lng: selectedDevice.last_longitude };
-    }
-
-    if (!mapInstance.current) {
-      mapInstance.current = new window.google.maps.Map(mapRef.current, {
-        center,
-        zoom: 14,
-        mapTypeId: window.google.maps.MapTypeId[mapStyle],
-        fullscreenControl: true,
-        streetViewControl: false
-      });
-    }
-
-    updateMapMarkers();
-  };
-
-  useEffect(() => {
-    if (mapInstance.current && window.google) {
-      mapInstance.current.setMapTypeId(window.google.maps.MapTypeId[mapStyle]);
-    }
-  }, [mapStyle]);
-
-  const updateMapMarkers = () => {
-    if (!mapInstance.current || !window.google) return;
-
-    // Clear old markers
-    for (const id of Object.keys(markersRef.current)) {
-      markersRef.current[id].setMap(null);
-    }
-    markersRef.current = {};
-
-    let bounds = new window.google.maps.LatLngBounds();
-    let hasPoints = false;
-
-    for (const d of devices) {
-      if (d.last_latitude && d.last_longitude) {
-        const pos = { lat: d.last_latitude, lng: d.last_longitude };
-        const marker = new window.google.maps.Marker({
-          position: pos,
-          map: mapInstance.current,
-          title: d.name,
-          label: {
-            text: d.name,
-            color: '#ffffff',
-            fontWeight: 'bold',
-            fontSize: '12px'
-          }
-        });
-
-        marker.addListener('click', () => {
-          setSelectedDevice(d);
-        });
-
-        markersRef.current[d.id] = marker;
-        bounds.extend(pos);
-        hasPoints = true;
-      }
-    }
-
-    if (hasPoints && devices.length > 0) {
-      mapInstance.current.fitBounds(bounds);
-    }
-  };
-
-  useEffect(() => {
-    updateMapMarkers();
-    if (mapInstance.current && selectedDevice && selectedDevice.last_latitude && selectedDevice.last_longitude && window.google) {
-      mapInstance.current.panTo({ lat: selectedDevice.last_latitude, lng: selectedDevice.last_longitude });
-    }
-  }, [selectedDevice, devices]);
-
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError('');
@@ -252,7 +160,6 @@ export default function App() {
       });
       const data = await res.json();
       if (res.ok) {
-        // Auto login after setup
         handleLogin(e);
       } else {
         setAuthError(data.error || 'Setup failed');
@@ -301,35 +208,8 @@ export default function App() {
       const data = await res.json();
       if (res.ok) {
         setHistoryPositions(data.positions || []);
-        drawHistoryPolyline(data.positions || []);
       }
     } catch (e) {}
-  };
-
-  const drawHistoryPolyline = (positions: any[]) => {
-    if (!mapInstance.current || !window.google) return;
-
-    if (historyPolyline.current) {
-      historyPolyline.current.setMap(null);
-    }
-
-    const path = positions.map(p => ({ lat: p.latitude, lng: p.longitude })).reverse();
-    if (path.length === 0) return;
-
-    historyPolyline.current = new window.google.maps.Polyline({
-      path,
-      geodesic: true,
-      strokeColor: '#3b82f6',
-      strokeOpacity: 1.0,
-      strokeWeight: 4,
-      map: mapInstance.current
-    });
-
-    let bounds = new window.google.maps.LatLngBounds();
-    for (const pt of path) {
-      bounds.extend(pt);
-    }
-    mapInstance.current.fitBounds(bounds);
   };
 
   if (loadingUser) {
@@ -371,6 +251,9 @@ export default function App() {
   }
 
   const onlineCount = devices.filter(d => d.last_seen_at && Date.now() - d.last_seen_at < 15 * 60 * 1000).length;
+  const centerCoord: [number, number] = (selectedDevice && selectedDevice.last_latitude && selectedDevice.last_longitude)
+    ? [selectedDevice.last_latitude, selectedDevice.last_longitude]
+    : [35.6892, 51.3890]; // Default Tehran
 
   return (
     <div className="flex h-screen bg-[#0d1117] overflow-hidden" dir={dir}>
@@ -384,7 +267,7 @@ export default function App() {
         </div>
         <div className="flex-1 overflow-y-auto p-4 space-y-1">
           <button onClick={() => setActiveTab('map')} className={`w-full flex items-center gap-3 px-3 py-2 rounded text-sm font-medium transition ${activeTab === 'map' ? 'bg-blue-600 text-white' : 'text-gray-400 hover:bg-[#21262d] hover:text-white'}`}>
-            <Map size={18} /> {t.liveMap}
+            <MapIcon size={18} /> {t.liveMap}
           </button>
           <button onClick={() => setActiveTab('dashboard')} className={`w-full flex items-center gap-3 px-3 py-2 rounded text-sm font-medium transition ${activeTab === 'dashboard' ? 'bg-blue-600 text-white' : 'text-gray-400 hover:bg-[#21262d] hover:text-white'}`}>
             <LayoutDashboard size={18} /> {t.dashboard}
@@ -420,9 +303,8 @@ export default function App() {
             <div className="flex items-center gap-2">
               <span className="text-xs text-gray-400">{t.mapStyle}</span>
               <select value={mapStyle} onChange={e => setMapStyle(e.target.value as any)} className="bg-[#0d1117] border border-[#30363d] text-white text-xs rounded p-1.5 focus:outline-none">
-                <option value="HYBRID">{t.hybrid}</option>
-                <option value="SATELLITE">{t.satellite}</option>
-                <option value="ROADMAP">{t.roadmap}</option>
+                <option value="osm">OpenStreetMap (Roadmap)</option>
+                <option value="topo">OpenTopoMap (Topographic)</option>
               </select>
             </div>
           )}
@@ -430,19 +312,34 @@ export default function App() {
 
         {/* Content Body */}
         <div className="flex-1 overflow-auto bg-[#0d1117] relative flex">
-          {/* Missing API Key Banner */}
-          {!googleApiKey && (
-            <div className="absolute top-4 left-4 right-4 z-50 bg-amber-900/80 border border-amber-500 text-amber-100 p-4 rounded-lg shadow-lg flex items-center gap-3 backdrop-blur">
-              <AlertTriangle className="flex-shrink-0" size={24} />
-              <div className="text-sm">{t.missingApiKey}</div>
-            </div>
-          )}
-
           {/* Map View */}
           <div className={`flex-1 h-full relative ${activeTab === 'map' ? 'block' : 'hidden'}`}>
-            <div ref={mapRef} className="w-full h-full" />
+            <MapContainer center={centerCoord} zoom={13} style={{ width: '100%', height: '100%' }}>
+              <MapController center={centerCoord} />
+              <TileLayer
+                attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+                url={mapStyle === 'osm' ? "https://tile.openstreetmap.org/{z}/{x}/{y}.png" : "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png"}
+              />
+              {devices.map(d => {
+                if (d.last_latitude && d.last_longitude) {
+                  return (
+                    <Marker key={d.id} position={[d.last_latitude, d.last_longitude]}>
+                      <Popup>
+                        <div className="text-sm font-sans">
+                          <strong>{d.name}</strong><br />
+                          آخرین بروزرسانی: {d.last_fix_at ? new Date(d.last_fix_at).toLocaleTimeString('fa-IR') : 'نامشخص'}<br />
+                          باتری: {d.last_battery !== null ? `${d.last_battery}%` : 'نامشخص'}
+                        </div>
+                      </Popup>
+                    </Marker>
+                  );
+                }
+                return null;
+              })}
+            </MapContainer>
+
             {/* Device selection floating panel */}
-            <div className="absolute bottom-6 right-6 bg-[#161b22]/90 border border-[#30363d] p-4 rounded-xl shadow-xl backdrop-blur w-80 text-white">
+            <div className="absolute bottom-6 right-6 z-[1000] bg-[#161b22]/90 border border-[#30363d] p-4 rounded-xl shadow-xl backdrop-blur w-80 text-white">
               <h3 className="font-semibold text-sm mb-2 border-b border-[#30363d] pb-2">{t.devices}</h3>
               {devices.length === 0 ? (
                 <div className="text-xs text-gray-400">دستگاهی ثبت نشده است.</div>

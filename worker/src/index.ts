@@ -4,9 +4,8 @@ import { handleOsmAnd } from "./protocols/osmand";
 
 export { LiveHub } from "../../durable-objects/live-hub";
 
-const app = new Hono<{ Bindings: { DB: D1Database; KV: KVNamespace; LIVE_HUB: DurableObjectNamespace; SETUP_TOKEN?: string; GOOGLE_MAPS_API_KEY?: string } }>();
+const app = new Hono<{ Bindings: { DB: D1Database; KV: KVNamespace; LIVE_HUB: DurableObjectNamespace; SETUP_TOKEN?: string } }>();
 
-// Middleware: session authentication check
 async function getAuthenticatedUser(c: any) {
   const cookie = c.req.header("cookie") || "";
   const match = cookie.match(/mhd_session=([^;]+)/);
@@ -27,10 +26,10 @@ async function getAuthenticatedUser(c: any) {
   return user;
 }
 
-// Config endpoint
+// Config endpoint (No Google API key needed anymore)
 app.get("/api/config", (c) => {
   return c.json({
-    googleMapsApiKey: c.env.GOOGLE_MAPS_API_KEY || ""
+    mapProvider: "openstreetmap"
   });
 });
 
@@ -43,13 +42,11 @@ app.post("/api/auth/setup", async (c) => {
     return c.json({ error: "Email and password required" }, 400);
   }
 
-  // Check if any user already exists
   const existingUser = await c.env.DB.prepare("SELECT id FROM users LIMIT 1").first();
   if (existingUser) {
     return c.json({ error: "Setup already completed" }, 403);
   }
 
-  // Verify setup token if configured
   if (c.env.SETUP_TOKEN && setupToken !== c.env.SETUP_TOKEN) {
     return c.json({ error: "Invalid setup token" }, 401);
   }
@@ -82,7 +79,7 @@ app.post("/api/auth/login", async (c) => {
   const token = crypto.randomUUID() + "-" + crypto.randomUUID();
   const tokenHash = await hashToken(token);
   const sessionId = crypto.randomUUID();
-  const expiresAt = Date.now() + 7 * 24 * 60 * 60 * 1000; // 7 days
+  const expiresAt = Date.now() + 7 * 24 * 60 * 60 * 1000;
 
   await c.env.DB.prepare(
     "INSERT INTO sessions (id, user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)"
@@ -153,7 +150,7 @@ app.post("/api/devices", async (c) => {
       platform: platform || "android",
       identifierHint
     },
-    identifier: rawIdentifier // Shown only once upon creation
+    identifier: rawIdentifier
   });
 });
 
