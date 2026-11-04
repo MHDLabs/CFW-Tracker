@@ -1,0 +1,41 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "mhdlabs-gps",
+  "main": "worker/src/index.ts",
+  "compatibility_date": "2025-02-04",
+  "vars": {
+    "ENVIRONMENT": "production"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "mhdlabs-gps-db",
+      "database_id": "mhdlabs-gps-db-id",
+      "migrations_dir": "database/migrations"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "KV",
+      "id": "mhdlabs-gps-kv-id"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "LIVE_HUB",
+        "class_name": "LiveHub"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_classes": ["LiveHub"]
+    }
+  ],
+  "assets": {
+    "directory": "apps/web/dist",
+    "binding": "ASSETS"
+  }
+}

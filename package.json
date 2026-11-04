@@ -1,0 +1,19 @@
+{
+  "name": "mhdlabs-gps",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "build": "wrangler deploy --dry-run",
+    "deploy": "wrangler deploy",
+    "db:migrate": "wrangler d1 execute mhdlabs-gps-db --local --file=database/schema.sql"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250204.0",
+    "wrangler": "^3.114.0"
+  },
+  "dependencies": {
+    "hono": "^4.6.14"
+  }
+}
