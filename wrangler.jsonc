@@ -31,5 +31,8 @@
   "assets": {
     "directory": "apps/web/dist",
     "binding": "ASSETS"
+  },
+  "build": {
+    "command": "npm run build --prefix apps/web"
   }
 }
