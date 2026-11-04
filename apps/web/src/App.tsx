@@ -1,10 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { LayoutDashboard, Map as MapIcon, Smartphone, History, Settings, LogOut, Plus, RefreshCw, Trash2, AlertTriangle } from 'lucide-react';
-import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from 'react-leaflet';
+import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import { dict } from './i18n';
 
-// Fix default Leaflet marker icons in React
 import icon from 'leaflet/dist/images/marker-icon.png';
 import iconShadow from 'leaflet/dist/images/marker-shadow.png';
 
@@ -32,6 +31,7 @@ export default function App() {
 
   const [user, setUser] = useState<any>(null);
   const [loadingUser, setLoadingUser] = useState(true);
+  const [isInitialized, setIsInitialized] = useState<boolean | null>(null);
 
   const [activeTab, setActiveTab] = useState<'dashboard' | 'map' | 'devices' | 'history' | 'settings'>('map');
   const [devices, setDevices] = useState<any[]>([]);
@@ -40,23 +40,41 @@ export default function App() {
   // Auth form state
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [setupTokenInput, setSetupTokenInput] = useState('');
   const [authError, setAuthError] = useState('');
+  const [setupSuccess, setSetupSuccess] = useState('');
 
   // New Device modal state
   const [showAddDeviceModal, setShowAddDeviceModal] = useState(false);
   const [newDeviceName, setNewDeviceName] = useState('');
   const [createdDeviceToken, setCreatedDeviceToken] = useState<string | null>(null);
 
-  // Map style: OpenStreetMap (Standard) or OpenTopoMap (Roadmap/Topo)
   const [mapStyle, setMapStyle] = useState<'osm' | 'topo'>('osm');
-
-  // History state
   const [historyPositions, setHistoryPositions] = useState<any[]>([]);
 
   useEffect(() => {
-    checkAuth();
+    checkSetupStatus();
   }, []);
+
+  const checkSetupStatus = async () => {
+    try {
+      const res = await fetch('/api/auth/setup-status');
+      if (res.ok) {
+        const data = await res.json();
+        setIsInitialized(data.initialized);
+        if (data.initialized) {
+          checkAuth();
+        } else {
+          setLoadingUser(false);
+        }
+      } else {
+        setLoadingUser(false);
+      }
+    } catch (e) {
+      setLoadingUser(false);
+    }
+  };
 
   const checkAuth = async () => {
     try {
@@ -88,7 +106,6 @@ export default function App() {
     } catch (e) {}
   };
 
-  // WebSocket for real-time updates
   useEffect(() => {
     if (!user) return;
 
@@ -142,16 +159,23 @@ export default function App() {
         setUser(data.user);
         fetchDevices();
       } else {
-        setAuthError(data.error || 'Login failed');
+        setAuthError(data.error || (lang === 'fa' ? 'خطا در ورود' : 'Login failed'));
       }
     } catch (e) {
-      setAuthError('Network error');
+      setAuthError(lang === 'fa' ? 'خطای شبکه' : 'Network error');
     }
   };
 
   const handleSetup = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError('');
+    setSetupSuccess('');
+
+    if (password !== confirmPassword) {
+      setAuthError(lang === 'fa' ? 'رمز عبور و تکرار آن مطابقت ندارند' : 'Passwords do not match');
+      return;
+    }
+
     try {
       const res = await fetch('/api/auth/setup', {
         method: 'POST',
@@ -160,12 +184,17 @@ export default function App() {
       });
       const data = await res.json();
       if (res.ok) {
-        handleLogin(e);
+        setSetupSuccess(lang === 'fa' ? 'حساب مدیریت با موفقیت ایجاد شد. در حال ورود...' : 'Admin account created successfully. Logging in...');
+        setIsInitialized(true);
+        // Automatically login
+        setTimeout(() => {
+          handleLogin(e);
+        }, 1000);
       } else {
-        setAuthError(data.error || 'Setup failed');
+        setAuthError(data.error || (lang === 'fa' ? 'خطا در راه‌اندازی' : 'Setup failed'));
       }
     } catch (e) {
-      setAuthError('Network error');
+      setAuthError(lang === 'fa' ? 'خطای شبکه' : 'Network error');
     }
   };
 
@@ -212,7 +241,7 @@ export default function App() {
     } catch (e) {}
   };
 
-  if (loadingUser) {
+  if (loadingUser || isInitialized === null) {
     return <div className="flex items-center justify-center h-screen bg-[#0d1117] text-white">در حال بارگذاری...</div>;
   }
 
@@ -226,25 +255,48 @@ export default function App() {
               {lang === 'fa' ? 'English' : 'فارسی'}
             </button>
           </div>
+
           {authError && <div className="bg-red-900/50 border border-red-500 text-red-200 p-3 rounded mb-4 text-sm">{authError}</div>}
-          <form onSubmit={handleLogin} className="space-y-4">
+          {setupSuccess && <div className="bg-emerald-900/50 border border-emerald-500 text-emerald-200 p-3 rounded mb-4 text-sm">{setupSuccess}</div>}
+
+          {!isInitialized ? (
             <div>
-              <label className="block text-sm text-gray-400 mb-1">{t.email}</label>
-              <input type="email" value={email} onChange={e => setEmail(e.target.value)} required className="w-full bg-[#0d1117] border border-[#30363d] rounded p-2 text-white focus:outline-none focus:border-blue-500" />
+              <div className="bg-blue-950/50 border border-blue-500 text-blue-200 p-3 rounded mb-4 text-xs">
+                {lang === 'fa' ? 'راه‌اندازی اولیه: لطفاً حساب مدیریت سیستم را ایجاد کنید.' : 'First-run setup: Please create the system administrator account.'}
+              </div>
+              <form onSubmit={handleSetup} className="space-y-4">
+                <div>
+                  <label className="block text-sm text-gray-400 mb-1">{t.email}</label>
+                  <input type="email" value={email} onChange={e => setEmail(e.target.value)} required className="w-full bg-[#0d1117] border border-[#30363d] rounded p-2 text-white focus:outline-none focus:border-blue-500" />
+                </div>
+                <div>
+                  <label className="block text-sm text-gray-400 mb-1">{t.password}</label>
+                  <input type="password" value={password} onChange={e => setPassword(e.target.value)} required className="w-full bg-[#0d1117] border border-[#30363d] rounded p-2 text-white focus:outline-none focus:border-blue-500" />
+                </div>
+                <div>
+                  <label className="block text-sm text-gray-400 mb-1">{lang === 'fa' ? 'تکرار رمز عبور' : 'Confirm Password'}</label>
+                  <input type="password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} required className="w-full bg-[#0d1117] border border-[#30363d] rounded p-2 text-white focus:outline-none focus:border-blue-500" />
+                </div>
+                <div>
+                  <label className="block text-sm text-gray-400 mb-1">{t.setupToken}</label>
+                  <input type="password" placeholder={lang === 'fa' ? 'توکن امنیتی SETUP_TOKEN' : 'Security SETUP_TOKEN'} value={setupTokenInput} onChange={e => setSetupTokenInput(e.target.value)} required className="w-full bg-[#0d1117] border border-[#30363d] rounded p-2 text-white text-sm focus:outline-none focus:border-blue-500" />
+                </div>
+                <button type="submit" className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-medium py-2 rounded transition">{t.submitSetup}</button>
+              </form>
             </div>
-            <div>
-              <label className="block text-sm text-gray-400 mb-1">{t.password}</label>
-              <input type="password" value={password} onChange={e => setPassword(e.target.value)} required className="w-full bg-[#0d1117] border border-[#30363d] rounded p-2 text-white focus:outline-none focus:border-blue-500" />
-            </div>
-            <button type="submit" className="w-full bg-blue-600 hover:bg-blue-500 text-white font-medium py-2 rounded transition">{t.submitLogin}</button>
-          </form>
-          <div className="mt-6 pt-6 border-t border-[#30363d]">
-            <h2 className="text-sm font-semibold text-gray-300 mb-2">{t.setup}</h2>
-            <form onSubmit={handleSetup} className="space-y-3">
-              <input type="text" placeholder={t.setupToken} value={setupTokenInput} onChange={e => setSetupTokenInput(e.target.value)} className="w-full bg-[#0d1117] border border-[#30363d] rounded p-2 text-white text-sm focus:outline-none focus:border-blue-500" />
-              <button type="submit" className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-medium py-2 rounded text-sm transition">{t.submitSetup}</button>
+          ) : (
+            <form onSubmit={handleLogin} className="space-y-4">
+              <div>
+                <label className="block text-sm text-gray-400 mb-1">{t.email}</label>
+                <input type="email" value={email} onChange={e => setEmail(e.target.value)} required className="w-full bg-[#0d1117] border border-[#30363d] rounded p-2 text-white focus:outline-none focus:border-blue-500" />
+              </div>
+              <div>
+                <label className="block text-sm text-gray-400 mb-1">{t.password}</label>
+                <input type="password" value={password} onChange={e => setPassword(e.target.value)} required className="w-full bg-[#0d1117] border border-[#30363d] rounded p-2 text-white focus:outline-none focus:border-blue-500" />
+              </div>
+              <button type="submit" className="w-full bg-blue-600 hover:bg-blue-500 text-white font-medium py-2 rounded transition">{t.submitLogin}</button>
             </form>
-          </div>
+          )}
         </div>
       </div>
     );
@@ -253,7 +305,7 @@ export default function App() {
   const onlineCount = devices.filter(d => d.last_seen_at && Date.now() - d.last_seen_at < 15 * 60 * 1000).length;
   const centerCoord: [number, number] = (selectedDevice && selectedDevice.last_latitude && selectedDevice.last_longitude)
     ? [selectedDevice.last_latitude, selectedDevice.last_longitude]
-    : [35.6892, 51.3890]; // Default Tehran
+    : [35.6892, 51.3890];
 
   return (
     <div className="flex h-screen bg-[#0d1117] overflow-hidden" dir={dir}>

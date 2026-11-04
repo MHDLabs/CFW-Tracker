@@ -26,40 +26,56 @@ async function getAuthenticatedUser(c: any) {
   return user;
 }
 
-// Config endpoint (No Google API key needed anymore)
+// Config endpoint
 app.get("/api/config", (c) => {
   return c.json({
     mapProvider: "openstreetmap"
   });
 });
 
+// Setup status check endpoint (returns whether setup is already completed)
+app.get("/api/auth/setup-status", async (c) => {
+  try {
+    const existingUser = await c.env.DB.prepare("SELECT id FROM users LIMIT 1").first();
+    return c.json({ initialized: !!existingUser });
+  } catch (e) {
+    return c.json({ initialized: false });
+  }
+});
+
 // Setup / Bootstrap
 app.post("/api/auth/setup", async (c) => {
-  const body = await c.req.json();
-  const { email, password, setupToken } = body;
+  try {
+    const body = await c.req.json();
+    const { email, password, setupToken } = body;
 
-  if (!email || !password) {
-    return c.json({ error: "Email and password required" }, 400);
+    if (!email || !password) {
+      return c.json({ error: "Email and password required" }, 400);
+    }
+
+    // Check if any user already exists
+    const existingUser = await c.env.DB.prepare("SELECT id FROM users LIMIT 1").first();
+    if (existingUser) {
+      return c.json({ error: "Setup already completed" }, 403);
+    }
+
+    // Verify setup token if configured
+    if (c.env.SETUP_TOKEN && setupToken !== c.env.SETUP_TOKEN) {
+      return c.json({ error: "Invalid setup token" }, 401);
+    }
+
+    const userId = crypto.randomUUID();
+    const passwordHash = await hashPassword(password);
+    const now = Date.now();
+
+    await c.env.DB.prepare(
+      "INSERT INTO users (id, email, password_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?)"
+    ).bind(userId, email, passwordHash, now, now).run();
+
+    return c.json({ success: true, message: "Account created successfully" });
+  } catch (e: any) {
+    return c.json({ error: e.message || "Setup failed" }, 500);
   }
-
-  const existingUser = await c.env.DB.prepare("SELECT id FROM users LIMIT 1").first();
-  if (existingUser) {
-    return c.json({ error: "Setup already completed" }, 403);
-  }
-
-  if (c.env.SETUP_TOKEN && setupToken !== c.env.SETUP_TOKEN) {
-    return c.json({ error: "Invalid setup token" }, 401);
-  }
-
-  const userId = crypto.randomUUID();
-  const passwordHash = await hashPassword(password);
-  const now = Date.now();
-
-  await c.env.DB.prepare(
-    "INSERT INTO users (id, email, password_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?)"
-  ).bind(userId, email, passwordHash, now, now).run();
-
-  return c.json({ success: true, message: "Account created successfully" });
 });
 
 // Login
